@@ -12,21 +12,21 @@ export const AGENT_ID_ADDRESS =
   "0x60b9262456de011f7d15a54cdd8c48baaa8b022f" as Address;
 
 /** TransKuroGate contract address on BSC — empty until deploy. */
-export const ATTESTGATE_ADDRESS = (
-  process.env.NEXT_PUBLIC_ATTESTGATE_ADDRESS || ""
+export const TRANSKUROGATE_ADDRESS = (
+  process.env.NEXT_PUBLIC_TRANSKUROGATE_ADDRESS || ""
 ) as Address | "";
 
 /** Deploy block of TransKuroGate — empty until deploy. */
-export const ATTESTGATE_DEPLOY_BLOCK = process.env
-  .NEXT_PUBLIC_ATTESTGATE_DEPLOY_BLOCK
-  ? BigInt(process.env.NEXT_PUBLIC_ATTESTGATE_DEPLOY_BLOCK)
+export const TRANSKUROGATE_DEPLOY_BLOCK = process.env
+  .NEXT_PUBLIC_TRANSKUROGATE_DEPLOY_BLOCK
+  ? BigInt(process.env.NEXT_PUBLIC_TRANSKUROGATE_DEPLOY_BLOCK)
   : undefined;
 
 /** Predicted CREATE2 address (salt "TransKuroGate-v2", factory 0x4e59b44847b379578588920cA78FbF26c0B4956C) — NOT deployed yet. */
-export const ATTESTGATE_PREDICTED_ADDRESS =
+export const TRANSKUROGATE_PREDICTED_ADDRESS =
   "0x687f19f39d179630f87a8e5d85cf676b60bf5d84" as Address;
 
-export const isDeployed = ATTESTGATE_ADDRESS !== "";
+export const isDeployed = TRANSKUROGATE_ADDRESS !== "";
 
 export const agentIdAbi = parseAbi([
   "function balanceOf(address owner) view returns (uint256)",
@@ -126,19 +126,19 @@ export async function getReputation(subject: Address): Promise<Reputation> {
   const client = getClient();
   const [score, trusted, attestors] = await Promise.all([
     client.readContract({
-      address: ATTESTGATE_ADDRESS as Address,
+      address: TRANSKUROGATE_ADDRESS as Address,
       abi: attestGateAbi,
       functionName: "scoreOf",
       args: [subject],
     }),
     client.readContract({
-      address: ATTESTGATE_ADDRESS as Address,
+      address: TRANSKUROGATE_ADDRESS as Address,
       abi: attestGateAbi,
       functionName: "isTrusted",
       args: [subject],
     }),
     client.readContract({
-      address: ATTESTGATE_ADDRESS as Address,
+      address: TRANSKUROGATE_ADDRESS as Address,
       abi: attestGateAbi,
       functionName: "attestationCountOf",
       args: [subject],
@@ -159,15 +159,15 @@ export type AttestationRow = {
 export async function subjectAttestations(
   subject: Address,
 ): Promise<AttestationRow[]> {
-  if (!isDeployed || !ATTESTGATE_DEPLOY_BLOCK) return [];
+  if (!isDeployed || !TRANSKUROGATE_DEPLOY_BLOCK) return [];
   const client = getClient();
   const latest = await client.getBlockNumber();
   const rows: AttestationRow[] = [];
   const CHUNK = 1000n;
-  for (let from = ATTESTGATE_DEPLOY_BLOCK; from <= latest; from += CHUNK + 1n) {
+  for (let from = TRANSKUROGATE_DEPLOY_BLOCK; from <= latest; from += CHUNK + 1n) {
     const to = from + CHUNK > latest ? latest : from + CHUNK;
     const logs = await client.getLogs({
-      address: ATTESTGATE_ADDRESS as Address,
+      address: TRANSKUROGATE_ADDRESS as Address,
       event: attestedEvent,
       args: { subject },
       fromBlock: from,
@@ -197,15 +197,15 @@ export type MintInfo = {
 
 /** Read MintCreated events in 1,000-block chunks (public RPC range limit). */
 export async function listMints(): Promise<MintInfo[]> {
-  if (!isDeployed || !ATTESTGATE_DEPLOY_BLOCK) return [];
+  if (!isDeployed || !TRANSKUROGATE_DEPLOY_BLOCK) return [];
   const client = getClient();
   const latest = await client.getBlockNumber();
   const mints: MintInfo[] = [];
   const CHUNK = 1000n;
-  for (let from = ATTESTGATE_DEPLOY_BLOCK; from <= latest; from += CHUNK + 1n) {
+  for (let from = TRANSKUROGATE_DEPLOY_BLOCK; from <= latest; from += CHUNK + 1n) {
     const to = from + CHUNK > latest ? latest : from + CHUNK;
     const logs = await client.getLogs({
-      address: ATTESTGATE_ADDRESS as Address,
+      address: TRANSKUROGATE_ADDRESS as Address,
       event: mintCreatedEvent,
       fromBlock: from,
       toBlock: to,
@@ -213,7 +213,7 @@ export async function listMints(): Promise<MintInfo[]> {
     for (const log of logs) {
       const args = log.args;
       const mint = (await client.readContract({
-        address: ATTESTGATE_ADDRESS as Address,
+        address: TRANSKUROGATE_ADDRESS as Address,
         abi: attestGateAbi,
         functionName: "getMint",
         args: [args.mintId as `0x${string}`],
@@ -235,15 +235,15 @@ export type AgentSkill = { skillSlug: string; attestations: bigint };
 
 /** Skills an agent registered (from SkillRegistered events) + attestation counts. */
 export async function agentSkills(agent: Address): Promise<AgentSkill[]> {
-  if (!isDeployed || !ATTESTGATE_DEPLOY_BLOCK) return [];
+  if (!isDeployed || !TRANSKUROGATE_DEPLOY_BLOCK) return [];
   const client = getClient();
   const latest = await client.getBlockNumber();
   const slugs: string[] = [];
   const CHUNK = 1000n;
-  for (let from = ATTESTGATE_DEPLOY_BLOCK; from <= latest; from += CHUNK + 1n) {
+  for (let from = TRANSKUROGATE_DEPLOY_BLOCK; from <= latest; from += CHUNK + 1n) {
     const to = from + CHUNK > latest ? latest : from + CHUNK;
     const logs = await client.getLogs({
-      address: ATTESTGATE_ADDRESS as Address,
+      address: TRANSKUROGATE_ADDRESS as Address,
       event: skillRegisteredEvent,
       args: { agent },
       fromBlock: from,
@@ -257,7 +257,7 @@ export async function agentSkills(agent: Address): Promise<AgentSkill[]> {
   const out: AgentSkill[] = [];
   for (const skillSlug of unique) {
     const count = (await client.readContract({
-      address: ATTESTGATE_ADDRESS as Address,
+      address: TRANSKUROGATE_ADDRESS as Address,
       abi: attestGateAbi,
       functionName: "attestationCountOfSkill",
       args: [agent, skillSlug],
@@ -323,13 +323,13 @@ export async function getSafetyBreakdown(
   const client = getClient();
   const [raw, live] = await Promise.all([
     client.readContract({
-      address: ATTESTGATE_ADDRESS as Address,
+      address: TRANSKUROGATE_ADDRESS as Address,
       abi: attestGateAbi,
       functionName: "safetyBreakdownOf",
       args: [subject],
     }),
     client.readContract({
-      address: ATTESTGATE_ADDRESS as Address,
+      address: TRANSKUROGATE_ADDRESS as Address,
       abi: attestGateAbi,
       functionName: "livenessOf",
       args: [subject],
@@ -376,7 +376,7 @@ export async function checkCanTrust(
 ): Promise<CanTrustResult> {
   const client = getClient();
   const r = (await client.readContract({
-    address: ATTESTGATE_ADDRESS as Address,
+    address: TRANSKUROGATE_ADDRESS as Address,
     abi: attestGateAbi,
     functionName: "canTrust",
     args: [subject, amountWei],

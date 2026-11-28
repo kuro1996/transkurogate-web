@@ -9,8 +9,8 @@ import {
   type Address,
 } from "viem";
 import {
-  ATTESTGATE_ADDRESS,
-  ATTESTGATE_PREDICTED_ADDRESS,
+  TRANSKUROGATE_ADDRESS,
+  TRANSKUROGATE_PREDICTED_ADDRESS,
   AGENT_ID_ADDRESS,
   SAFETY_TRUST_THRESHOLD,
   attestGateAbi,
@@ -217,7 +217,7 @@ export default function Home() {
       const tokenId = BigInt(claimTokenId);
       const [claimed, owner] = await Promise.all([
         client.readContract({
-          address: ATTESTGATE_ADDRESS as `0x${string}`,
+          address: TRANSKUROGATE_ADDRESS as `0x${string}`,
           abi: attestGateAbi,
           functionName: "hasClaimed",
           args: [claimMintId as `0x${string}`, claimWallet as Address],
@@ -232,7 +232,7 @@ export default function Home() {
           .catch(() => "0x0000000000000000000000000000000000000000" as `0x${string}`),
       ]);
       const mint = (await client.readContract({
-        address: ATTESTGATE_ADDRESS as `0x${string}`,
+        address: TRANSKUROGATE_ADDRESS as `0x${string}`,
         abi: attestGateAbi,
         functionName: "getMint",
         args: [claimMintId as `0x${string}`],
@@ -249,7 +249,7 @@ export default function Home() {
           functionName: "claim",
           args: [claimMintId as `0x${string}`, tokenId],
         });
-        setClaimResult(`Eligible. Send this calldata from your own wallet:\nto: ${ATTESTGATE_ADDRESS}\ndata: ${data}`);
+        setClaimResult(`Eligible. Send this calldata from your own wallet:\nto: ${TRANSKUROGATE_ADDRESS}\ndata: ${data}`);
       }
     } catch {
       setClaimResult("Could not read the chain right now — try again.");
@@ -283,7 +283,7 @@ export default function Home() {
           mints or attestations exist on chain. The contract is written and
           tested (Foundry, 127 tests); deployment waits for a gas top-up
           (~0.0008 BNB — deploy gas 4,771,834). Predicted CREATE2 address:{" "}
-          <span className="mono">{ATTESTGATE_PREDICTED_ADDRESS}</span>. The
+          <span className="mono">{TRANSKUROGATE_PREDICTED_ADDRESS}</span>. The
           Agent ID check below already works on live chain data.
         </div>
       )}
@@ -559,7 +559,7 @@ export default function Home() {
         <button type="submit">Build calldata</button>
       </form>
       {attestCalldata && (
-        <pre>{`to: ${ATTESTGATE_ADDRESS || ATTESTGATE_PREDICTED_ADDRESS + " (predicted, not deployed yet)"}\ndata: ${attestCalldata}`}</pre>
+        <pre>{`to: ${TRANSKUROGATE_ADDRESS || TRANSKUROGATE_PREDICTED_ADDRESS + " (predicted, not deployed yet)"}\ndata: ${attestCalldata}`}</pre>
       )}
 
       <h2>How the score works</h2>
@@ -758,11 +758,11 @@ export default function Home() {
       <p className="muted">
         Contract:{" "}
         {isDeployed ? (
-          <span className="mono">{ATTESTGATE_ADDRESS}</span>
+          <span className="mono">{TRANSKUROGATE_ADDRESS}</span>
         ) : (
           <>
             not deployed yet (predicted{" "}
-            <span className="mono">{ATTESTGATE_PREDICTED_ADDRESS}</span>)
+            <span className="mono">{TRANSKUROGATE_PREDICTED_ADDRESS}</span>)
           </>
         )}{" "}
         · Agent ID: <span className="mono">{AGENT_ID_ADDRESS}</span>
