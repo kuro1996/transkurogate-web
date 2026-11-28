@@ -11,20 +11,20 @@ import { bsc } from "viem/chains";
 export const AGENT_ID_ADDRESS =
   "0x60b9262456de011f7d15a54cdd8c48baaa8b022f" as Address;
 
-/** AttestGate contract address on BSC — empty until deploy. */
+/** TransKuroGate contract address on BSC — empty until deploy. */
 export const ATTESTGATE_ADDRESS = (
   process.env.NEXT_PUBLIC_ATTESTGATE_ADDRESS || ""
 ) as Address | "";
 
-/** Deploy block of AttestGate — empty until deploy. */
+/** Deploy block of TransKuroGate — empty until deploy. */
 export const ATTESTGATE_DEPLOY_BLOCK = process.env
   .NEXT_PUBLIC_ATTESTGATE_DEPLOY_BLOCK
   ? BigInt(process.env.NEXT_PUBLIC_ATTESTGATE_DEPLOY_BLOCK)
   : undefined;
 
-/** Predicted CREATE2 address (salt "AttestGate-v2", factory 0x4e59b44847b379578588920cA78FbF26c0B4956C) — NOT deployed yet. */
+/** Predicted CREATE2 address (salt "TransKuroGate-v2", factory 0x4e59b44847b379578588920cA78FbF26c0B4956C) — NOT deployed yet. */
 export const ATTESTGATE_PREDICTED_ADDRESS =
-  "0xe18d42b10a0d4e46a6fd76f38b081de2c3211c75" as Address;
+  "0x687f19f39d179630f87a8e5d85cf676b60bf5d84" as Address;
 
 export const isDeployed = ATTESTGATE_ADDRESS !== "";
 

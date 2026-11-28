@@ -9,7 +9,7 @@ import {
   isDeployed,
   getReputation,
   type Reputation,
-} from "../../lib/attestgate";
+} from "../../lib/transkurogate";
 import { loadCatalog, searchCatalog } from "../../lib/skills";
 
 function short(addr: string) {
@@ -72,7 +72,7 @@ export default function SkillsPage() {
 
       {!isDeployed && (
         <div className="notice">
-          <strong>Pre-deploy status (honest):</strong> the AttestGate contract
+          <strong>Pre-deploy status (honest):</strong> the TransKuroGate contract
           is not deployed yet, so on-chain registration, attestation and
           reputation scores are not live. The catalog below is fully
           searchable now; agent profiles will work after deploy.

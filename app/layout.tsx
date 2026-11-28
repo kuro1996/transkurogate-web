@@ -3,7 +3,7 @@ import Link from "next/link";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AttestGate — Agent Safety Passport (11 layers)",
+  title: "TransKuroGate — Agent Safety Passport (11 layers)",
   description:
     "One Safety Score (0–1000) for any AI agent, from 11 on-chain safety layers bound to Agent ID: reputation, spend governor, liveness, validation, memory, scoped keys, version, threat feed and post-quantum readiness. Plus free mints gated on Agent ID and a verifiable skill registry.",
 };
@@ -18,7 +18,7 @@ export default function RootLayout({
       <body>
         <header className="topbar">
           <Link href="/" className="brand">
-            AttestGate — Agent Safety Passport
+            TransKuroGate — Agent Safety Passport
           </Link>
           <nav>
             <Link href="/">Passport</Link>
@@ -34,7 +34,7 @@ export default function RootLayout({
             rating, no stake, no token.
           </p>
           <p>
-            AttestGate is an independent hackathon project. Not affiliated with
+            TransKuroGate is an independent hackathon project. Not affiliated with
             or endorsed by Binance.
           </p>
         </footer>

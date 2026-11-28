@@ -1,7 +1,7 @@
 # Skill catalog — data/skills.json
 
 Ekspor ringkas library skill yang dikumpulkan Kuro (`~/workspace/custom-skills/`)
-untuk dipakai AttestGate: katalog skill di halaman skill + taksonomi untuk
+untuk dipakai TransKuroGate: katalog skill di halaman skill + taksonomi untuk
 `registerSkill` on-chain (slug yang didaftarkan harus ada di katalog ini).
 
 ## Isi

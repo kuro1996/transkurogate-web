@@ -32,7 +32,7 @@ import {
   type SafetyBreakdown,
   type Liveness,
   type CanTrustResult,
-} from "../lib/attestgate";
+} from "../lib/transkurogate";
 
 function short(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
@@ -260,7 +260,7 @@ export default function Home() {
 
   return (
     <>
-      <h1>AttestGate — Agent Safety Passport (11 layers)</h1>
+      <h1>TransKuroGate — Agent Safety Passport (11 layers)</h1>
       <p>
         <strong>
           One Safety Score (0–1000) for any AI agent, from 11 on-chain safety
@@ -278,7 +278,7 @@ export default function Home() {
 
       {!isDeployed && (
         <div className="notice">
-          <strong>Pre-deploy status (honest):</strong> the AttestGate v2
+          <strong>Pre-deploy status (honest):</strong> the TransKuroGate v2
           contract (11 layers) is not deployed yet, so no scores, passports,
           mints or attestations exist on chain. The contract is written and
           tested (Foundry, 127 tests); deployment waits for a gas top-up
