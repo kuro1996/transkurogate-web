@@ -13,7 +13,7 @@ import {
   TRANSKUROGATE_PREDICTED_ADDRESS,
   AGENT_ID_ADDRESS,
   SAFETY_TRUST_THRESHOLD,
-  attestGateAbi,
+  transKuroGateAbi,
   getClient,
   agentIdAbi,
   holdsAgentId,
@@ -21,6 +21,10 @@ import {
   subjectAttestations,
   getSafetyBreakdown,
   checkCanTrust,
+  getValidEvidenceCount,
+  getMemoryGateway,
+  getPqStatus,
+  PQ_CUTOFF,
   canTrustReasonLabel,
   livenessLabel,
   isAddress,
@@ -34,6 +38,29 @@ import {
   type CanTrustResult,
 } from "../lib/transkurogate";
 
+type GatewayInfo = {
+  gateway: Address;
+  gatewayVerified: boolean;
+  gatewayQuarantined: boolean;
+  gatewayActive: boolean;
+};
+
+type PqInfo = {
+  bound: boolean;
+  cutoffPassed: boolean;
+  penaltyApplies: boolean;
+};
+
+const BREAKDOWN_COLORS: [string, string][] = [
+  ["Reputation", "#2563eb"],
+  ["Governor", "#0891b2"],
+  ["Liveness", "#059669"],
+  ["Validation", "#65a30d"],
+  ["Memory", "#d97706"],
+  ["Scoped Keys", "#9333ea"],
+  ["Version", "#db2777"],
+];
+
 function short(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
@@ -46,6 +73,9 @@ export default function Home() {
   const [passportAddr, setPassportAddr] = useState("");
   const [passport, setPassport] = useState<SafetyBreakdown | null>(null);
   const [passportLive, setPassportLive] = useState<Liveness | null>(null);
+  const [evidenceCount, setEvidenceCount] = useState<bigint | null>(null);
+  const [gatewayInfo, setGatewayInfo] = useState<GatewayInfo | null>(null);
+  const [pqInfo, setPqInfo] = useState<PqInfo | null>(null);
   const [passportBusy, setPassportBusy] = useState(false);
   const [passportError, setPassportError] = useState("");
   const [trustAmount, setTrustAmount] = useState("0.01");
@@ -105,6 +135,14 @@ export default function Home() {
       );
       setPassport(breakdown);
       setPassportLive(liveness);
+      const [ev, gw, pq] = await Promise.allSettled([
+        getValidEvidenceCount(passportAddr as Address),
+        getMemoryGateway(passportAddr as Address),
+        getPqStatus(passportAddr as Address),
+      ]);
+      setEvidenceCount(ev.status === "fulfilled" ? ev.value : null);
+      setGatewayInfo(gw.status === "fulfilled" ? gw.value : null);
+      setPqInfo(pq.status === "fulfilled" ? pq.value : null);
     } catch {
       setPassportError("Could not read the chain right now — try again.");
     } finally {
@@ -194,7 +232,7 @@ export default function Home() {
       ? keccak256(toHex(attestEvidence.trim()))
       : ("0x0000000000000000000000000000000000000000000000000000000000000000" as `0x${string}`);
     const data = encodeFunctionData({
-      abi: attestGateAbi,
+      abi: transKuroGateAbi,
       functionName: "attest",
       args: [attestSubject as Address, attestVerdict, evidenceHash, attestSkill.trim()],
     });
@@ -218,7 +256,7 @@ export default function Home() {
       const [claimed, owner] = await Promise.all([
         client.readContract({
           address: TRANSKUROGATE_ADDRESS as `0x${string}`,
-          abi: attestGateAbi,
+          abi: transKuroGateAbi,
           functionName: "hasClaimed",
           args: [claimMintId as `0x${string}`, claimWallet as Address],
         }),
@@ -233,7 +271,7 @@ export default function Home() {
       ]);
       const mint = (await client.readContract({
         address: TRANSKUROGATE_ADDRESS as `0x${string}`,
-        abi: attestGateAbi,
+        abi: transKuroGateAbi,
         functionName: "getMint",
         args: [claimMintId as `0x${string}`],
       })) as unknown as readonly [Address, Address, bigint, bigint, bigint];
@@ -245,7 +283,7 @@ export default function Home() {
         setClaimResult("Quota exhausted — all slots are claimed.");
       } else {
         const data = encodeFunctionData({
-          abi: attestGateAbi,
+          abi: transKuroGateAbi,
           functionName: "claim",
           args: [claimMintId as `0x${string}`, tokenId],
         });
@@ -279,10 +317,12 @@ export default function Home() {
       {!isDeployed && (
         <div className="notice">
           <strong>Pre-deploy status (honest):</strong> the TransKuroGate v2
-          contract (11 layers) is not deployed yet, so no scores, passports,
-          mints or attestations exist on chain. The contract is written and
-          tested (Foundry, 127 tests); deployment waits for a gas top-up
-          (~0.0008 BNB — deploy gas 4,771,834). Predicted CREATE2 address:{" "}
+          contract (11 layers, Phase 2 complete: Evidence Ledger, Threat
+          Feed, PQ cutoff, memory gateway) is not deployed yet, so no
+          scores, passports, mints or attestations exist on chain. The
+          contract is written and tested (Foundry, 167 tests, runtime
+          22,173 bytes); deployment waits for a gas top-up (~0.0008 BNB —
+          deploy gas 4,888,358). Predicted CREATE2 address:{" "}
           <span className="mono">{TRANSKUROGATE_PREDICTED_ADDRESS}</span>. The
           Agent ID check below already works on live chain data.
         </div>
@@ -322,6 +362,61 @@ export default function Home() {
               <span className="good">· TRUSTED (≥ 700)</span>
             ) : (
               <span className="muted">· below trust threshold (700)</span>
+            )}
+          </p>
+          <div
+            style={{
+              display: "flex",
+              height: 14,
+              borderRadius: 7,
+              overflow: "hidden",
+              border: "1px solid #888",
+              margin: "8px 0 4px",
+            }}
+            title="Stacked Safety Score — each segment is one layer's points out of 1000"
+          >
+            {[
+              passport.reputation,
+              passport.governor,
+              passport.liveness,
+              passport.validation,
+              passport.memory,
+              passport.scopedKeys,
+              passport.version,
+            ].map((v, i) => (
+              <div
+                key={BREAKDOWN_COLORS[i][0]}
+                title={`${BREAKDOWN_COLORS[i][0]}: ${v.toString()}`}
+                style={{
+                  width: `${Number(v) / 10}%`,
+                  background: BREAKDOWN_COLORS[i][1],
+                }}
+              />
+            ))}
+          </div>
+          <p className="muted" style={{ fontSize: "0.85em" }}>
+            Stacked by layer:{" "}
+            {BREAKDOWN_COLORS.map(([name], i) => (
+              <span key={name}>
+                <span
+                  style={{
+                    display: "inline-block",
+                    width: 10,
+                    height: 10,
+                    background: BREAKDOWN_COLORS[i][1],
+                    borderRadius: 2,
+                    marginRight: 3,
+                  }}
+                />
+                {name}
+                {i < BREAKDOWN_COLORS.length - 1 ? " · " : ""}
+              </span>
+            ))}
+            {evidenceCount !== null && (
+              <>
+                {" — "}
+                <strong>Evidence: {evidenceCount.toString()} valid records</strong>
+              </>
             )}
           </p>
           <div className="layers">
@@ -366,7 +461,14 @@ export default function Home() {
               <br />
               {passport.memory.toString()} / 100
               <br />
-              <span className="muted">anchor tier 2 verified = 100</span>
+              <span className="muted">
+                {gatewayInfo && gatewayInfo.gateway !==
+                  "0x0000000000000000000000000000000000000000"
+                  ? `tier-2 via gateway ${short(gatewayInfo.gateway)}${
+                      gatewayInfo.gatewayActive ? "" : " (gateway inactive)"
+                    }${gatewayInfo.gatewayQuarantined ? " · gateway-quarantined" : ""}`
+                  : "tier-2 via trusted gateway = 100, self-anchored = 50"}
+              </span>
             </div>
             <div className="layer">
               <strong>Scoped Keys</strong>
@@ -395,7 +497,9 @@ export default function Home() {
                 <span className="good">not listed</span>
               )}
               <br />
-              <span className="muted">reserved hook, Phase 2 writer</span>
+              <span className="muted">
+                trusted-only writer, challengeable, expires in 90 days
+              </span>
             </div>
             <div className="layer">
               <strong>PQ Readiness</strong>
@@ -406,7 +510,13 @@ export default function Home() {
                 <span className="muted">no PQ key bound</span>
               )}
               <br />
-              <span className="muted">record only, Phase 3 cutoff</span>
+              <span className="muted">
+                {pqInfo?.penaltyApplies
+                  ? `cutoff ${new Date(PQ_CUTOFF * 1000).toISOString().slice(0, 10)} passed, no key: −50 applied`
+                  : pqInfo?.bound
+                    ? `key bound — no cutoff penalty after ${new Date(PQ_CUTOFF * 1000).toISOString().slice(0, 10)}`
+                    : `cutoff ${new Date(PQ_CUTOFF * 1000).toISOString().slice(0, 10)}: −50 without a key`}
+              </span>
             </div>
           </div>
 
@@ -588,9 +698,33 @@ export default function Home() {
           ≥ 80 = 100, 50–79 = 50, below 50 = 0 and −100 from the total.
         </li>
         <li>
-          <strong>Memory — 100.</strong> Verified anchor (tier 2) = 100,
-          unverified (tier 1) = 50, none / quarantined / expired / tier 0
-          = 0.
+          <strong>Memory — 100.</strong> Tier-2 anchor via a trusted
+          memory gateway = 100, self-anchored tier-2 = 50, tier 1 = 50,
+          none / quarantined / expired / tier 0 = 0. A gateway that loses
+          trust stops counting — the anchor falls back to the
+          self-anchored value — and only the writing gateway can
+          quarantine an anchor (the subject cannot clear it).
+        </li>
+        <li>
+          <strong>Evidence Ledger (inside Reputation).</strong> Work
+          evidence folds into the score: SUCCESS adds the anchoror&apos;s
+          weight, FAILED subtracts it, DISPUTED only widens the
+          denominator. Bad evidence can be challenged by any Agent ID
+          holder; a trusted neutral resolver rules, and an upheld
+          challenge removes the contribution. Max 3 active evidences per
+          anchoror per subject, so one voice cannot move a score alone.
+        </li>
+        <li>
+          <strong>Threat Feed.</strong> A threat-listed agent scores 0
+          total. Only trusted agents (score ≥ 700 + ≥ 3 attestors) can
+          flag; flags expire after 90 days, anyone can challenge, a
+          trusted neutral resolver rules, and the reporter can retract.
+        </li>
+        <li>
+          <strong>Post-quantum.</strong> After the on-chain cutoff
+          (2028-01-01) an agent without a bound PQ key loses 50 points.
+          Binding a key restores them. A soft penalty, not a hard block —
+          old agents are never suddenly unusable.
         </li>
         <li>
           <strong>Scoped Keys — 100.</strong> At least one active session
@@ -629,12 +763,13 @@ export default function Home() {
         </li>
       </ol>
       <p className="muted">
-        Roadmap: Phase 2 adds the Threat Feed writer (stake-secured
-        honeypot-decoy reporter registry), the Evidence Ledger (feedback
-        gated on payment receipts / task hashes), the memory write gateway
-        and session-key enforcement. Phase 3 adds post-quantum cutoff
-        enforcement (verifiers refuse classical-only authority after a date)
-        and rebalances the 1000-point weights with a PQ component.
+        Phase 2 is DONE and in the contract: the Evidence Ledger
+        (score-integrated, challengeable), the Threat Feed (trusted-only
+        writer, challenge + expiry), the PQ cutoff penalty (2028-01-01,
+        −50, soft) and the memory write gateway (live trust check +
+        gateway quarantine). Phase 3 adds a dedicated PQ score component
+        with rebalanced 1000-point weights, session-key enforcement and a
+        stake-secured honeypot-decoy reporter registry.
       </p>
 
       <h2>Check your Agent ID</h2>
@@ -753,6 +888,13 @@ export default function Home() {
           <code>createMint(mintId, mintContract, maxClaims)</code> —
           permissionless, no fee. Holders claim one slot each with{" "}
           <code>claim(mintId, tokenId)</code>.
+        </li>
+        <li>
+          Trusted agents anchor work evidence (
+          <code>anchorEvidence</code>), flag threats (
+          <code>flagThreat</code>) and run memory gateways (
+          <code>registerMemoryGateway</code>) — every one of them
+          challengeable on-chain, so a bad call can be overturned.
         </li>
       </ol>
       <p className="muted">

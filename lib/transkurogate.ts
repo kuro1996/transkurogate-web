@@ -22,9 +22,11 @@ export const TRANSKUROGATE_DEPLOY_BLOCK = process.env
   ? BigInt(process.env.NEXT_PUBLIC_TRANSKUROGATE_DEPLOY_BLOCK)
   : undefined;
 
-/** Predicted CREATE2 address (salt "TransKuroGate-v2", factory 0x4e59b44847b379578588920cA78FbF26c0B4956C) — NOT deployed yet. */
+/** Predicted CREATE2 address (Phase 2 bytecode, salt "TransKuroGate-v2",
+ *  factory 0x4e59b44847b379578588920cA78FbF26c0B4956C) — NOT deployed yet.
+ *  Phase 1 address 0x687f…5d84 is STALE (bytecode changed). */
 export const TRANSKUROGATE_PREDICTED_ADDRESS =
-  "0x687f19f39d179630f87a8e5d85cf676b60bf5d84" as Address;
+  "0x87628219c201871c82cb27c8a04d99561d1cf036" as Address;
 
 export const isDeployed = TRANSKUROGATE_ADDRESS !== "";
 
@@ -33,7 +35,7 @@ export const agentIdAbi = parseAbi([
   "function ownerOf(uint256 tokenId) view returns (address)",
 ]);
 
-export const attestGateAbi = parseAbi([
+export const transKuroGateAbi = parseAbi([
   "function createMint(bytes32 mintId, address mintContract, uint256 maxClaims)",
   "function claim(bytes32 mintId, uint256 tokenId)",
   "function registerSkill(string skillSlug)",
@@ -73,6 +75,38 @@ export const attestGateAbi = parseAbi([
   "function totalSkillsRegistered() view returns (uint256)",
   "function totalAttestations() view returns (uint256)",
   "function totalReputationAttestations() view returns (uint256)",
+  // ---- Phase 2: Evidence Ledger, Threat Feed, PQ cutoff, Memory gateway ----
+  "function anchorEvidence(address subject, bytes32 taskId, bytes32 evidenceHash, uint8 outcome)",
+  "function challengeEvidence(bytes32 evidenceId)",
+  "function resolveEvidenceChallenge(bytes32 evidenceId, bool invalid)",
+  "function evidenceOf(bytes32 evidenceId) view returns (address subject, address anchorer, bytes32 taskId, bytes32 evidenceHash, uint8 outcome, uint256 weight, address challenger, bool challenged, bool invalid)",
+  "function validEvidenceCount(address subject) view returns (uint256)",
+  "function activeEvidenceCount(address anchorer, address subject) view returns (uint256)",
+  "function flagThreat(address agent, bytes32 reasonHash)",
+  "function challengeThreat(address agent)",
+  "function resolveThreatChallenge(address agent, bool upheld)",
+  "function unflagThreat(address agent)",
+  "function registerMemoryGateway()",
+  "function unregisterMemoryGateway()",
+  "function anchorMemoryViaGateway(address agent, bytes32 memoryRoot, uint8 trustTier, uint256 expiresAt)",
+  "function quarantineMemoryByGateway(address agent, bool quarantined)",
+  "function memoryGatewayOf(address agent) view returns (address gateway, bool gatewayVerified, bool gatewayQuarantined, bool gatewayActive)",
+  "function gatewayRegistered(address gateway) view returns (bool)",
+  "function PQ_CUTOFF() view returns (uint256)",
+  "function PQ_PENALTY() view returns (uint256)",
+  "function THREAT_FLAG_TTL() view returns (uint256)",
+  "function MAX_EVIDENCE_PER_PAIR() view returns (uint256)",
+  "event EvidenceAnchored(address indexed subject, address indexed anchorer, bytes32 indexed taskId, bytes32 evidenceHash, uint8 outcome, uint256 weight)",
+  "event EvidenceChallenged(bytes32 indexed evidenceId, address indexed challenger, address indexed subject)",
+  "event EvidenceResolved(bytes32 indexed evidenceId, address indexed resolver, bool invalid)",
+  "event ThreatFlagged(address indexed agent, address indexed reporter, bytes32 reasonHash)",
+  "event ThreatChallenged(address indexed agent, address indexed challenger)",
+  "event ThreatResolved(address indexed agent, address indexed resolver, bool upheld)",
+  "event ThreatUnflagged(address indexed agent, address indexed reporter)",
+  "event MemoryGatewayRegistered(address indexed gateway)",
+  "event MemoryGatewayUnregistered(address indexed gateway)",
+  "event MemoryAnchoredByGateway(address indexed agent, address indexed gateway, bytes32 memoryRoot, uint8 trustTier, uint256 expiresAt)",
+  "event MemoryGatewayQuarantined(address indexed agent, address indexed gateway, bool quarantined)",
   "event MintCreated(bytes32 indexed mintId, address indexed creator, address indexed mintContract, uint256 maxClaims)",
   "event Claimed(bytes32 indexed mintId, address indexed claimer, uint256 tokenId)",
   "event SkillRegistered(address indexed agent, string skillSlug)",
@@ -127,19 +161,19 @@ export async function getReputation(subject: Address): Promise<Reputation> {
   const [score, trusted, attestors] = await Promise.all([
     client.readContract({
       address: TRANSKUROGATE_ADDRESS as Address,
-      abi: attestGateAbi,
+      abi: transKuroGateAbi,
       functionName: "scoreOf",
       args: [subject],
     }),
     client.readContract({
       address: TRANSKUROGATE_ADDRESS as Address,
-      abi: attestGateAbi,
+      abi: transKuroGateAbi,
       functionName: "isTrusted",
       args: [subject],
     }),
     client.readContract({
       address: TRANSKUROGATE_ADDRESS as Address,
-      abi: attestGateAbi,
+      abi: transKuroGateAbi,
       functionName: "attestationCountOf",
       args: [subject],
     }),
@@ -214,7 +248,7 @@ export async function listMints(): Promise<MintInfo[]> {
       const args = log.args;
       const mint = (await client.readContract({
         address: TRANSKUROGATE_ADDRESS as Address,
-        abi: attestGateAbi,
+        abi: transKuroGateAbi,
         functionName: "getMint",
         args: [args.mintId as `0x${string}`],
       })) as unknown as readonly [Address, Address, bigint, bigint, bigint];
@@ -258,7 +292,7 @@ export async function agentSkills(agent: Address): Promise<AgentSkill[]> {
   for (const skillSlug of unique) {
     const count = (await client.readContract({
       address: TRANSKUROGATE_ADDRESS as Address,
-      abi: attestGateAbi,
+      abi: transKuroGateAbi,
       functionName: "attestationCountOfSkill",
       args: [agent, skillSlug],
     })) as unknown as bigint;
@@ -270,7 +304,7 @@ export async function agentSkills(agent: Address): Promise<AgentSkill[]> {
 /* ---- Safety Passport (v2) helpers ---- */
 
 /** canTrust() reason codes: 0 OK, 1 SCORE_TOO_LOW, 2 DORMANT_OR_DEAD,
- *  3 NO_GOVERNOR, 4 CAP_TOO_LOW, 5 PAUSED, 6 THREAT_LISTED (reserved). */
+ *  3 NO_GOVERNOR, 4 CAP_TOO_LOW, 5 PAUSED, 6 THREAT_LISTED (live, Phase 2). */
 export const CAN_TRUST_REASONS = [
   "OK",
   "SCORE_TOO_LOW",
@@ -294,6 +328,15 @@ export function livenessLabel(status: number): string {
 
 /** Safety trust threshold: Safety Score >= 700. */
 export const SAFETY_TRUST_THRESHOLD = 700;
+
+/** PQ cutoff (2028-01-01 UTC): after this, no PQ key = -50 points. */
+export const PQ_CUTOFF = 1830211200;
+/** PQ soft penalty after the cutoff. */
+export const PQ_PENALTY = 50;
+/** Threat flags auto-expire after 90 days. */
+export const THREAT_FLAG_TTL_DAYS = 90;
+/** Max active evidences one anchorer may hold about one subject. */
+export const MAX_EVIDENCE_PER_PAIR = 3;
 
 export type SafetyBreakdown = {
   total: bigint;
@@ -324,13 +367,13 @@ export async function getSafetyBreakdown(
   const [raw, live] = await Promise.all([
     client.readContract({
       address: TRANSKUROGATE_ADDRESS as Address,
-      abi: attestGateAbi,
+      abi: transKuroGateAbi,
       functionName: "safetyBreakdownOf",
       args: [subject],
     }),
     client.readContract({
       address: TRANSKUROGATE_ADDRESS as Address,
-      abi: attestGateAbi,
+      abi: transKuroGateAbi,
       functionName: "livenessOf",
       args: [subject],
     }),
@@ -377,9 +420,75 @@ export async function checkCanTrust(
   const client = getClient();
   const r = (await client.readContract({
     address: TRANSKUROGATE_ADDRESS as Address,
-    abi: attestGateAbi,
+    abi: transKuroGateAbi,
     functionName: "canTrust",
     args: [subject, amountWei],
   })) as unknown as readonly [boolean, number, bigint];
   return { ok: r[0], reason: r[1], safetyScore: r[2] };
+}
+
+/* ---- Phase 2 read helpers ---- */
+
+export type EvidenceRecord = {
+  subject: Address;
+  anchorer: Address;
+  taskId: `0x${string}`;
+  evidenceHash: `0x${string}`;
+  outcome: number;
+  weight: bigint;
+  challenger: Address;
+  challenged: boolean;
+  invalid: boolean;
+};
+
+/** Number of valid (not invalid) evidence records about one subject. */
+export async function getValidEvidenceCount(subject: Address): Promise<bigint> {
+  const client = getClient();
+  return client.readContract({
+    address: TRANSKUROGATE_ADDRESS as Address,
+    abi: transKuroGateAbi,
+    functionName: "validEvidenceCount",
+    args: [subject],
+  });
+}
+
+/** Gateway data of one agent's memory anchor (Phase 2). */
+export async function getMemoryGateway(subject: Address): Promise<{
+  gateway: Address;
+  gatewayVerified: boolean;
+  gatewayQuarantined: boolean;
+  gatewayActive: boolean;
+}> {
+  const client = getClient();
+  const r = (await client.readContract({
+    address: TRANSKUROGATE_ADDRESS as Address,
+    abi: transKuroGateAbi,
+    functionName: "memoryGatewayOf",
+    args: [subject],
+  })) as unknown as readonly [Address, boolean, boolean, boolean];
+  return {
+    gateway: r[0],
+    gatewayVerified: r[1],
+    gatewayQuarantined: r[2],
+    gatewayActive: r[3],
+  };
+}
+
+/** PQ status of one agent: key bound? and is the cutoff already past? */
+export async function getPqStatus(subject: Address): Promise<{
+  bound: boolean;
+  cutoffPassed: boolean;
+  penaltyApplies: boolean;
+}> {
+  const client = getClient();
+  const keyHash = (await client.readContract({
+    address: TRANSKUROGATE_ADDRESS as Address,
+    abi: transKuroGateAbi,
+    functionName: "pqKeyHash",
+    args: [subject],
+  })) as unknown as `0x${string}`;
+  const bound = keyHash !==
+    "0x0000000000000000000000000000000000000000000000000000000000000000";
+  const cutoffPassed = Date.now() / 1000 >= PQ_CUTOFF;
+  return { bound, cutoffPassed, penaltyApplies: cutoffPassed && !bound };
 }
