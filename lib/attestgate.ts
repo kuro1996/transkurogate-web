@@ -22,9 +22,9 @@ export const ATTESTGATE_DEPLOY_BLOCK = process.env
   ? BigInt(process.env.NEXT_PUBLIC_ATTESTGATE_DEPLOY_BLOCK)
   : undefined;
 
-/** Predicted CREATE2 address (salt "AttestGate-v1") — NOT deployed yet. */
+/** Predicted CREATE2 address (salt "AttestGate-v2", factory 0x4e59b44847b379578588920cA78FbF26c0B4956C) — NOT deployed yet. */
 export const ATTESTGATE_PREDICTED_ADDRESS =
-  "0x2da541b975a73d2feb95284d6e61a3bb4e362a23" as Address;
+  "0xe18d42b10a0d4e46a6fd76f38b081de2c3211c75" as Address;
 
 export const isDeployed = ATTESTGATE_ADDRESS !== "";
 
@@ -50,6 +50,24 @@ export const attestGateAbi = parseAbi([
   "function isTrusted(address subject) view returns (bool)",
   "function attestationCountOf(address subject) view returns (uint256)",
   "function getAttestation(address attester, address subject) view returns (int8 verdict, uint256 weight, bytes32 skillHash, bytes32 evidenceHash, uint256 updatedAt)",
+  // ---- Safety Passport (v2, 11 layers) ----
+  "function safetyScoreOf(address agent) view returns (uint256)",
+  "function safetyBreakdownOf(address agent) view returns (uint256 total, uint256 reputationScore, uint256 governor, uint256 liveness, uint256 validation, uint256 mem, uint256 keys, uint256 ver, bool threatListed_, bool recertifyPending_, bool pqBound)",
+  "function canTrust(address subject, uint256 amount) view returns (bool ok, uint8 reason, uint256 safetyScore)",
+  "function livenessOf(address agent) view returns (uint8 status, uint256 daysSince, uint256 lastBeat, bytes32 endpoint)",
+  "function validationScoreOf(address subject) view returns (uint256 score, bool has)",
+  "function validationCountOf(address subject) view returns (uint256)",
+  "function memoryOf(address agent) view returns (bytes32 root, uint8 tier, uint256 expiresAt, uint256 anchoredAt, bool quarantined)",
+  "function scopedKeyOf(bytes32 keyHash) view returns (address owner, uint256 cap, uint256 expiresAt, bool revoked, uint256 createdAt)",
+  "function isKeyActive(bytes32 keyHash) view returns (bool)",
+  "function hasActiveScopedKey(address agent) view returns (bool)",
+  "function versionCountOf(address agent) view returns (uint256)",
+  "function currentVersionOf(address agent) view returns (bytes32 versionHash, uint8 major, uint256 loggedAt)",
+  "function isThreatListed(address agent) view returns (bool)",
+  "function vaultBalanceOf(address agent) view returns (uint256)",
+  "function isRecipientAllowed(address agent, address recipient) view returns (bool)",
+  "function recertifyPending(address agent) view returns (bool)",
+  "function pqKeyHash(address agent) view returns (bytes32)",
   "function totalMints() view returns (uint256)",
   "function totalClaims() view returns (uint256)",
   "function totalSkillsRegistered() view returns (uint256)",
@@ -247,4 +265,121 @@ export async function agentSkills(agent: Address): Promise<AgentSkill[]> {
     out.push({ skillSlug, attestations: count });
   }
   return out;
+}
+
+/* ---- Safety Passport (v2) helpers ---- */
+
+/** canTrust() reason codes: 0 OK, 1 SCORE_TOO_LOW, 2 DORMANT_OR_DEAD,
+ *  3 NO_GOVERNOR, 4 CAP_TOO_LOW, 5 PAUSED, 6 THREAT_LISTED (reserved). */
+export const CAN_TRUST_REASONS = [
+  "OK",
+  "SCORE_TOO_LOW",
+  "DORMANT_OR_DEAD",
+  "NO_GOVERNOR",
+  "CAP_TOO_LOW",
+  "PAUSED",
+  "THREAT_LISTED",
+] as const;
+
+export function canTrustReasonLabel(reason: number): string {
+  return CAN_TRUST_REASONS[reason] ?? `UNKNOWN (${reason})`;
+}
+
+/** Liveness status codes: 0 NEVER, 1 ALIVE (<=30d), 2 DORMANT (30-90d), 3 DEAD (>90d). */
+export const LIVENESS_LABELS = ["NEVER", "ALIVE", "DORMANT", "DEAD"] as const;
+
+export function livenessLabel(status: number): string {
+  return LIVENESS_LABELS[status] ?? `UNKNOWN (${status})`;
+}
+
+/** Safety trust threshold: Safety Score >= 700. */
+export const SAFETY_TRUST_THRESHOLD = 700;
+
+export type SafetyBreakdown = {
+  total: bigint;
+  reputation: bigint;
+  governor: bigint;
+  liveness: bigint;
+  validation: bigint;
+  memory: bigint;
+  scopedKeys: bigint;
+  version: bigint;
+  threatListed: boolean;
+  recertifyPending: boolean;
+  pqBound: boolean;
+};
+
+export type Liveness = {
+  status: number;
+  daysSince: bigint;
+  lastBeat: bigint;
+  endpoint: `0x${string}`;
+};
+
+/** Full Safety Passport breakdown of one address (works after deploy). */
+export async function getSafetyBreakdown(
+  subject: Address,
+): Promise<{ breakdown: SafetyBreakdown; liveness: Liveness }> {
+  const client = getClient();
+  const [raw, live] = await Promise.all([
+    client.readContract({
+      address: ATTESTGATE_ADDRESS as Address,
+      abi: attestGateAbi,
+      functionName: "safetyBreakdownOf",
+      args: [subject],
+    }),
+    client.readContract({
+      address: ATTESTGATE_ADDRESS as Address,
+      abi: attestGateAbi,
+      functionName: "livenessOf",
+      args: [subject],
+    }),
+  ]);
+  const b = raw as unknown as readonly [
+    bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint,
+    boolean, boolean, boolean,
+  ];
+  const l = live as unknown as readonly [number, bigint, bigint, `0x${string}`];
+  return {
+    breakdown: {
+      total: b[0],
+      reputation: b[1],
+      governor: b[2],
+      liveness: b[3],
+      validation: b[4],
+      memory: b[5],
+      scopedKeys: b[6],
+      version: b[7],
+      threatListed: b[8],
+      recertifyPending: b[9],
+      pqBound: b[10],
+    },
+    liveness: {
+      status: l[0],
+      daysSince: l[1],
+      lastBeat: l[2],
+      endpoint: l[3],
+    },
+  };
+}
+
+export type CanTrustResult = {
+  ok: boolean;
+  reason: number;
+  safetyScore: bigint;
+};
+
+/** Pre-flight check: can this agent be trusted for `amount` (wei)? */
+export async function checkCanTrust(
+  subject: Address,
+  amountWei: bigint,
+): Promise<CanTrustResult> {
+  const client = getClient();
+  const r = (await client.readContract({
+    address: ATTESTGATE_ADDRESS as Address,
+    abi: attestGateAbi,
+    functionName: "canTrust",
+    args: [subject, amountWei],
+  })) as unknown as readonly [boolean, number, bigint];
+  return { ok: r[0], reason: r[1], safetyScore: r[2] };
 }

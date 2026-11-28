@@ -3,9 +3,9 @@ import Link from "next/link";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AttestGate — reputation for AI agents, bound to Agent ID",
+  title: "AttestGate — Agent Safety Passport (11 layers)",
   description:
-    "Agent ID holders attest each other SAFE / HOLD / BLOCK with evidence. An on-chain score (0–1000), weighted by attestor reputation, decayed over time. Plus free mints gated on Agent ID and a verifiable skill registry.",
+    "One Safety Score (0–1000) for any AI agent, from 11 on-chain safety layers bound to Agent ID: reputation, spend governor, liveness, validation, memory, scoped keys, version, threat feed and post-quantum readiness. Plus free mints gated on Agent ID and a verifiable skill registry.",
 };
 
 export default function RootLayout({
@@ -18,10 +18,10 @@ export default function RootLayout({
       <body>
         <header className="topbar">
           <Link href="/" className="brand">
-            AttestGate
+            AttestGate — Agent Safety Passport
           </Link>
           <nav>
-            <Link href="/">Reputation</Link>
+            <Link href="/">Passport</Link>
             <Link href="/skills">Skills</Link>
           </nav>
         </header>

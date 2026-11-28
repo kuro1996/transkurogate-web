@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   encodeFunctionData,
   keccak256,
+  parseEther,
   toHex,
   type Address,
 } from "viem";
@@ -11,18 +12,26 @@ import {
   ATTESTGATE_ADDRESS,
   ATTESTGATE_PREDICTED_ADDRESS,
   AGENT_ID_ADDRESS,
+  SAFETY_TRUST_THRESHOLD,
   attestGateAbi,
   getClient,
   agentIdAbi,
   holdsAgentId,
   getReputation,
   subjectAttestations,
+  getSafetyBreakdown,
+  checkCanTrust,
+  canTrustReasonLabel,
+  livenessLabel,
   isAddress,
   isDeployed,
   listMints,
   type MintInfo,
   type Reputation,
   type AttestationRow,
+  type SafetyBreakdown,
+  type Liveness,
+  type CanTrustResult,
 } from "../lib/attestgate";
 
 function short(addr: string) {
@@ -34,6 +43,16 @@ function verdictLabel(v: number) {
 }
 
 export default function Home() {
+  const [passportAddr, setPassportAddr] = useState("");
+  const [passport, setPassport] = useState<SafetyBreakdown | null>(null);
+  const [passportLive, setPassportLive] = useState<Liveness | null>(null);
+  const [passportBusy, setPassportBusy] = useState(false);
+  const [passportError, setPassportError] = useState("");
+  const [trustAmount, setTrustAmount] = useState("0.01");
+  const [trustResult, setTrustResult] = useState<CanTrustResult | null>(null);
+  const [trustBusy, setTrustBusy] = useState(false);
+  const [trustError, setTrustError] = useState("");
+
   const [wallet, setWallet] = useState("");
   const [walletHolds, setWalletHolds] = useState<boolean | null>(null);
   const [walletBusy, setWalletBusy] = useState(false);
@@ -64,6 +83,62 @@ export default function Home() {
       .then(setMints)
       .catch(() => setMints([]));
   }, []);
+
+  async function checkPassport() {
+    setPassportError("");
+    setPassport(null);
+    setPassportLive(null);
+    setTrustResult(null);
+    setTrustError("");
+    if (!isDeployed) {
+      setPassportError("The contract is not deployed yet — no passports exist.");
+      return;
+    }
+    if (!isAddress(passportAddr)) {
+      setPassportError("That does not look like an address.");
+      return;
+    }
+    setPassportBusy(true);
+    try {
+      const { breakdown, liveness } = await getSafetyBreakdown(
+        passportAddr as Address,
+      );
+      setPassport(breakdown);
+      setPassportLive(liveness);
+    } catch {
+      setPassportError("Could not read the chain right now — try again.");
+    } finally {
+      setPassportBusy(false);
+    }
+  }
+
+  async function runCanTrust() {
+    setTrustError("");
+    setTrustResult(null);
+    if (!isDeployed) {
+      setTrustError("The contract is not deployed yet.");
+      return;
+    }
+    if (!isAddress(passportAddr)) {
+      setTrustError("Look up a passport address first.");
+      return;
+    }
+    let amountWei: bigint;
+    try {
+      amountWei = parseEther(trustAmount.trim() || "0");
+    } catch {
+      setTrustError("Enter the amount as a number in BNB (e.g. 0.01).");
+      return;
+    }
+    setTrustBusy(true);
+    try {
+      setTrustResult(await checkCanTrust(passportAddr as Address, amountWei));
+    } catch {
+      setTrustError("Could not read the chain right now — try again.");
+    } finally {
+      setTrustBusy(false);
+    }
+  }
 
   async function checkWallet() {
     setWalletError("");
@@ -185,24 +260,196 @@ export default function Home() {
 
   return (
     <>
-      <h1>AttestGate</h1>
+      <h1>AttestGate — Agent Safety Passport (11 layers)</h1>
       <p>
-        <strong>Reputation for AI agents, bound to Agent ID.</strong> Any
-        Agent ID holder can attest another agent SAFE, HOLD or BLOCK — with
-        evidence. The contract computes a public score (0–1000) on-chain,
+        <strong>
+          One Safety Score (0–1000) for any AI agent, from 11 on-chain safety
+          layers — reputation, spend governor, liveness, validation, memory,
+          scoped keys, version, threat feed and post-quantum readiness.
+        </strong>{" "}
+        Any Agent ID holder can attest another agent SAFE, HOLD or BLOCK —
+        with evidence. The contract computes a public score on-chain,
         weighted by the attestor&apos;s own reputation, decayed over time, and
         gated on attestor diversity. No stake, no escrow, no token, no owner.
-        One person, one Agent ID, one voice.
+        One person, one Agent ID, one voice. Before you trust an agent with
+        money, run <code>canTrust</code>: one call, YES or NO, with the
+        reason.
       </p>
 
       {!isDeployed && (
         <div className="notice">
-          <strong>Pre-deploy status (honest):</strong> the AttestGate contract
-          is not deployed yet, so no scores, mints or attestations exist on
-          chain. The contract is written and tested (Foundry, 49 tests);
-          deployment waits for a gas top-up. Predicted CREATE2 address:{" "}
+          <strong>Pre-deploy status (honest):</strong> the AttestGate v2
+          contract (11 layers) is not deployed yet, so no scores, passports,
+          mints or attestations exist on chain. The contract is written and
+          tested (Foundry, 127 tests); deployment waits for a gas top-up
+          (~0.0008 BNB — deploy gas 4,771,834). Predicted CREATE2 address:{" "}
           <span className="mono">{ATTESTGATE_PREDICTED_ADDRESS}</span>. The
           Agent ID check below already works on live chain data.
+        </div>
+      )}
+
+      <h2>Safety Passport</h2>
+      <p className="muted">
+        Look up any agent&apos;s full passport: one Safety Score plus the
+        per-layer breakdown. 700+ is trusted. A fresh agent scores 150
+        (reputation 500 → 150, everything else 0). A full-stack agent —
+        reputation 750, governor with allowlist, alive, validated ≥ 80,
+        verified memory, active scoped key, version logged — scores 925.
+      </p>
+      <form
+        className="inline"
+        onSubmit={(e) => {
+          e.preventDefault();
+          checkPassport();
+        }}
+      >
+        <input
+          type="text"
+          value={passportAddr}
+          onChange={(e) => setPassportAddr(e.target.value)}
+          placeholder="Agent wallet address 0x…"
+        />
+        <button type="submit" disabled={passportBusy}>
+          {passportBusy ? "Reading…" : "Look up passport"}
+        </button>
+      </form>
+      {passportError && <p>{passportError}</p>}
+      {passport && (
+        <div className="card">
+          <p className="big-score">
+            Safety Score: {passport.total.toString()} / 1000{" "}
+            {passport.total >= BigInt(SAFETY_TRUST_THRESHOLD) ? (
+              <span className="good">· TRUSTED (≥ 700)</span>
+            ) : (
+              <span className="muted">· below trust threshold (700)</span>
+            )}
+          </p>
+          <div className="layers">
+            <div className="layer">
+              <strong>Reputation</strong>
+              <br />
+              {passport.reputation.toString()} / 300
+              <br />
+              <span className="muted">weighted attestations, decayed</span>
+            </div>
+            <div className="layer">
+              <strong>Governor</strong>
+              <br />
+              {passport.governor.toString()} / 200
+              <br />
+              <span className="muted">caps set 120 + allowlist 80</span>
+            </div>
+            <div className="layer">
+              <strong>Liveness</strong>
+              <br />
+              {passport.liveness.toString()} / 100
+              <br />
+              <span className="muted">
+                {passportLive
+                  ? `${livenessLabel(passportLive.status)}${
+                      passportLive.status === 0
+                        ? ""
+                        : ` · ${passportLive.daysSince.toString()}d ago`
+                    }`
+                  : "—"}
+              </span>
+            </div>
+            <div className="layer">
+              <strong>Validation</strong>
+              <br />
+              {passport.validation.toString()} / 100
+              <br />
+              <span className="muted">stake-secured, latest score</span>
+            </div>
+            <div className="layer">
+              <strong>Memory</strong>
+              <br />
+              {passport.memory.toString()} / 100
+              <br />
+              <span className="muted">anchor tier 2 verified = 100</span>
+            </div>
+            <div className="layer">
+              <strong>Scoped Keys</strong>
+              <br />
+              {passport.scopedKeys.toString()} / 100
+              <br />
+              <span className="muted">≥ 1 active session key = 100</span>
+            </div>
+            <div className="layer">
+              <strong>Version</strong>
+              <br />
+              {passport.version.toString()} / 100
+              <br />
+              <span className="muted">
+                {passport.recertifyPending
+                  ? "re-certify pending after major bump (40)"
+                  : "logged, clean"}
+              </span>
+            </div>
+            <div className="layer">
+              <strong>Threat Feed</strong>
+              <br />
+              {passport.threatListed ? (
+                <span>LISTED — score forced to 0</span>
+              ) : (
+                <span className="good">not listed</span>
+              )}
+              <br />
+              <span className="muted">reserved hook, Phase 2 writer</span>
+            </div>
+            <div className="layer">
+              <strong>PQ Readiness</strong>
+              <br />
+              {passport.pqBound ? (
+                <span className="good">PQ key bound</span>
+              ) : (
+                <span className="muted">no PQ key bound</span>
+              )}
+              <br />
+              <span className="muted">record only, Phase 3 cutoff</span>
+            </div>
+          </div>
+
+          <h3>Can I trust this agent?</h3>
+          <p className="muted">
+            Pre-flight check for an amount in BNB. One call answers YES/NO
+            and why: score too low, dormant or dead, no governor, cap too
+            low, paused, or threat-listed.
+          </p>
+          <form
+            className="inline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              runCanTrust();
+            }}
+          >
+            <input
+              type="text"
+              value={trustAmount}
+              onChange={(e) => setTrustAmount(e.target.value)}
+              placeholder="Amount in BNB (e.g. 0.01)"
+            />
+            <button type="submit" disabled={trustBusy}>
+              {trustBusy ? "Checking…" : "Check canTrust"}
+            </button>
+          </form>
+          {trustError && <p>{trustError}</p>}
+          {trustResult && (
+            <p>
+              {trustResult.ok ? (
+                <span className="good">
+                  <strong>YES — trusted for {trustAmount} BNB</strong>
+                </span>
+              ) : (
+                <strong>
+                  NO — {canTrustReasonLabel(trustResult.reason)}
+                </strong>
+              )}{" "}
+              <span className="muted">
+                (Safety Score {trustResult.safetyScore.toString()} / 1000)
+              </span>
+            </p>
+          )}
         </div>
       )}
 
@@ -316,7 +563,45 @@ export default function Home() {
       )}
 
       <h2>How the score works</h2>
+      <p className="muted">
+        The Safety Score (0–1000) adds seven on-chain components. A failed
+        validation (latest score &lt; 50) cuts 100 flat; a threat-listed
+        agent scores 0.
+      </p>
       <ol>
+        <li>
+          <strong>Reputation — 300.</strong> scoreOf × 300 ÷ 1000. A fresh
+          agent (500) contributes 150.
+        </li>
+        <li>
+          <strong>Spend Governor — 200.</strong> Caps set = 120, plus 80
+          with a non-empty recipient allowlist. No policy, paused, frozen,
+          or zero caps = 0. The vault is the enforcement: a tricked agent
+          cannot spend what the governor does not hold.
+        </li>
+        <li>
+          <strong>Liveness — 100.</strong> Heartbeat within 30 days = 100,
+          dormant (30–90d) = 50, dead or never = 0.
+        </li>
+        <li>
+          <strong>Validation — 100.</strong> Latest stake-secured validation
+          ≥ 80 = 100, 50–79 = 50, below 50 = 0 and −100 from the total.
+        </li>
+        <li>
+          <strong>Memory — 100.</strong> Verified anchor (tier 2) = 100,
+          unverified (tier 1) = 50, none / quarantined / expired / tier 0
+          = 0.
+        </li>
+        <li>
+          <strong>Scoped Keys — 100.</strong> At least one active session
+          key (revocable, expirable) = 100, else 0.
+        </li>
+        <li>
+          <strong>Version — 100.</strong> Version logged = 100; a major
+          bump decays reputation 25% toward neutral and sets re-certify
+          pending (40) until a SAFE attestation or a passing validation
+          clears it.
+        </li>
         <li>
           <strong>Weighted by attestor reputation.</strong> A vouch weighs
           100 from a neutral attestor, up to 200 from a max-score attestor.
@@ -343,6 +628,14 @@ export default function Home() {
           automatically a trusted trader.
         </li>
       </ol>
+      <p className="muted">
+        Roadmap: Phase 2 adds the Threat Feed writer (stake-secured
+        honeypot-decoy reporter registry), the Evidence Ledger (feedback
+        gated on payment receipts / task hashes), the memory write gateway
+        and session-key enforcement. Phase 3 adds post-quantum cutoff
+        enforcement (verifiers refuse classical-only authority after a date)
+        and rebalances the 1000-point weights with a PQ component.
+      </p>
 
       <h2>Check your Agent ID</h2>
       <form
